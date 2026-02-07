@@ -1,39 +1,39 @@
 # Event Burst Detection System (Training Project)
 
-## Цель проекта
+## Project goal
 
-Создать учебный, но инженерно корректный проект, демонстрирующий:
-- где Go применяется по делу
-- как Go работает с потоками, состоянием и конкуренцией
-- как Go взаимодействует с Python как с downstream-сервисом
+A learning project that is still engineered correctly. It demonstrates:
+- where Go is a good fit
+- how Go handles streams, state, and concurrency
+- how Go talks to a Python downstream service
 
-Проект не бизнесовый и не продакшн, используется исключительно для обучения Go.
+This is not a production or business project; it is for learning Go only.
 
-## Архитектура системы
+## System architecture
 
-Система состоит из трёх контейнеров, запускаемых через Docker Compose.
+The system runs as three containers via Docker Compose.
 
 ```
 Event Generator (Go)  -->  Event Processor (Go)  -->  Python Analyzer (FastAPI)
        HTTP                     HTTP                        HTTP
 ```
 
-## Контейнер 1: Event Generator (Go)
+## Container 1: Event Generator (Go)
 
-Назначение: имитировать внешний источник событий (пользователи / боты / шум). Это тестовый инструмент, не часть бизнес-логики.
+**Purpose:** Simulate an external event source (users / bots / noise). It is a test harness, not part of business logic.
 
-Поведение:
-- генерирует события в бесконечном цикле
-- использует несколько `user_id`
-- может создавать burst-нагрузку
-- отправляет события в Go Event Processor по HTTP
+**Behaviour:**
+- Generates events in an infinite loop
+- Uses multiple `user_id` values
+- Can create burst load
+- Sends events to the Go Event Processor over HTTP
 
-Формат события (HTTP POST)
+**Event format (HTTP POST)**
 
 Endpoint:
 `POST http://processor:8080/event`
 
-Пример:
+Example:
 ```json
 {
   "user_id": "user_1",
@@ -42,29 +42,29 @@ Endpoint:
 }
 ```
 
-Требования:
-- язык: Go
-- без внешних зависимостей (кроме стандартной библиотеки)
-- конфигурация через env:
+**Requirements:**
+- Language: Go
+- No external dependencies (standard library only)
+- Configuration via env:
   - `TARGET_URL`
   - `EVENTS_PER_SECOND`
-- без сохранения состояния
+- Stateless
 
-## Контейнер 2: Event Processor (Go) — CORE
+## Container 2: Event Processor (Go) — CORE
 
-Назначение: основной учебный компонент проекта.
+**Purpose:** Main learning component of the project.
 
-Отвечает за:
-- приём большого потока событий
-- хранение состояния в памяти
-- агрегацию по пользователям
-- sliding window
-- применение правил
-- отправку агрегатов в Python Analyzer
+Responsibilities:
+- Ingest a high-volume event stream
+- Keep state in memory
+- Aggregate per user
+- Sliding window
+- Apply rules
+- Send aggregates to the Python Analyzer
 
-HTTP API
+**HTTP API**
 
-1) Приём события  
+1) Ingest event  
 `POST /event`
 
 ```json
@@ -75,34 +75,29 @@ HTTP API
 }
 ```
 
-Ответ: `200 OK`
+Response: `200 OK`
 
-Внутренняя логика
+**Internal logic**
 
 State:
-- хранить события по `user_id`
-- использовать in-memory структуру
-- sliding window: 2 секунды
+- Store events by `user_id`
+- Use an in-memory structure
+- Sliding window: 2 seconds
 
-Пример структуры:
+Example structure:
 ```
 map[userID][]timestamp
 ```
 
-Aggregation Rule (infra rule):
-Если:
-- за последние 2 секунды
-- у одного `user_id`
-- количество событий > 120
+Aggregation rule (infra rule):
+If, for a given `user_id`, the number of events in the last 2 seconds exceeds 120 → treat as a burst.
 
-👉 считается burst-событием
+On burst:
+- Build an aggregated payload
+- POST it to the Python Analyzer
+- Do not block accepting new events
 
-Поведение при burst:
-- сформировать агрегированный объект
-- отправить его в Python Analyzer
-- не блокировать приём новых событий
-
-Формат агрегата (POST → Python)
+**Aggregate format (POST → Python)**
 
 Endpoint:
 `POST http://analyzer:8000/analyze`
@@ -116,67 +111,67 @@ Endpoint:
 }
 ```
 
-Технические требования:
+**Technical requirements**
 
 Concurrency:
-- использовать goroutines
-- использовать channel или mutex
-- обеспечить thread-safety
+- Use goroutines
+- Use channels or mutex
+- Keep everything thread-safe
 
 Performance:
-- приём событий не должен блокироваться
-- обработка burst-ов — асинхронная
+- Event ingestion must not block
+- Burst handling is asynchronous
 
 Graceful shutdown:
-- корректно завершать goroutines
-- не терять уже принятые события
+- Stop goroutines cleanly
+- Do not drop already-accepted events
 
-Ограничения:
-- без БД
-- без очередей (RabbitMQ — позже, опционально)
-- только HTTP
+**Out of scope (for this project):**
+- No database
+- No message queues (RabbitMQ — optional later)
+- HTTP only
 
-## Контейнер 3: Python Analyzer (Dummy)
+## Container 3: Python Analyzer (Dummy)
 
-Назначение: заглушка downstream-сервиса.
+**Purpose:** Dummy downstream service.
 
-Поведение:
-- принимает `POST /analyze`
-- логирует входящие данные
-- отвечает `200 OK`
+**Behaviour:**
+- Accepts `POST /analyze`
+- Logs incoming payload
+- Returns `200 OK`
 
-Реализация:
-- язык: Python
-- framework: FastAPI
-- минимум кода
+**Implementation:**
+- Language: Python
+- Framework: FastAPI
+- Minimal code
 
 ## Docker & Docker Compose
 
-Запуск:
+**Run:**
 ```bash
 docker compose up --build
 ```
 
-Список сервисов:
-- `generator` → имитирует события
-- `processor` → принимает и агрегирует события
-- `analyzer` → принимает агрегаты и отвечает 200 OK
+**Services:**
+- `generator` — emits events
+- `processor` — ingests and aggregates events
+- `analyzer` — receives aggregates and returns 200 OK
 
-## Scope проекта (жёстко)
+## Project scope (fixed)
 
-В scope:
+**In scope:**
 - Go concurrency
-- in-memory state
-- sliding window
-- threshold detection
-- HTTP взаимодействие сервисов
+- In-memory state
+- Sliding window
+- Threshold-based detection
+- HTTP between services
 - Docker
 
-Вне scope:
-- БД
+**Out of scope:**
+- Database
 - Kafka / RabbitMQ
 - Auth
 - Business logic
 - ML
 - UI
-- Metrics (Prometheus — опционально позже)
+- Metrics (Prometheus — optional later)
